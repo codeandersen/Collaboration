@@ -2307,6 +2307,7 @@ try {
     Initialize-ExchangeOnlineModule
 
     Write-Host "`nConnecting to Exchange Online..." -ForegroundColor Cyan
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $script:PreExistingConnectionIds = @(Get-ConnectionInformation -ErrorAction SilentlyContinue | ForEach-Object { $_.ConnectionId })
     $exoParams = @{ ShowBanner = $false; ErrorAction = 'Stop' }
     if ($UserPrincipalName) { $exoParams.UserPrincipalName = $UserPrincipalName }

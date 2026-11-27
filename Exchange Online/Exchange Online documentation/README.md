@@ -12,6 +12,7 @@ The script is read-only — it never calls `Set-`/`New-`/`Remove-`/`Enable-`/`Di
 - App-only authentication (`-AppId`/`-CertificateThumbprint`/`-Organization`) is supported for unattended runs; the app registration needs the `Exchange.ManageAsApp` permission and the appropriate Entra role.
 - For `-IncludeIntegratedApps`: the `O365CentralizedAddInDeployment` module (`Install-Module O365CentralizedAddInDeployment -Scope CurrentUser`) and a separate interactive sign-in (Global Admin); not supported with `-AppId`.
 - Some sections need additional roles or may show "Not available"/"None found" without them: address lists / address book policies (Address Lists role), Outlook add-ins (`Get-App`), room calendar processing, and priority accounts. Failures are listed in the appendix collection log.
+- Mailbox statistics run one `Get-EXOMailboxStatistics` call per mailbox (plus one per active archive) and can take significant time in large tenants; no extra role is needed beyond Global Reader / Exchange Administrator.
 
 ## Usage
 
@@ -72,7 +73,7 @@ Every dataset is exported to CSV in full — all rows, all collected properties.
 - **Organization settings** — general, transport and auditing flags, external sender tagging.
 - **Domains** — accepted domains plus per-domain MX/SPF/DKIM (incl. DKIM selector CNAME check in DNS)/DMARC/MTA-STS/TLS-RPT.
 - **Mail flow** — connectors, transport rules, remote domains, journal rules, HVE accounts.
-- **Recipients** — counts and feature summary, mailbox plans, address lists and address book policies, public folders, room calendar processing.
+- **Recipients** — counts and feature summary, mailbox sizes incl. archive size and quota usage, Exchange license per mailbox (the Exchange plan derived from the mailbox's `PersistedCapabilities` — Plan 1/Plan 2/Kiosk etc., not the Microsoft 365 SKU), mailbox plans, address lists and address book policies, public folders, room calendar processing.
 - **Groups** — distribution/security/dynamic/M365 groups, M365 summary, groups without owners, groups accepting external senders, room lists.
 - **Client access** — mailbox policy assignment spreads, protocol enablement, OWA/mobile/authentication policies, organization Outlook add-ins (Exchange catalog via `Get-App`; centrally deployed Integrated apps via `Get-OrganizationAddIn` when `-IncludeIntegratedApps`).
 - **Sharing and federation** — organization relationships, sharing policies, availability address spaces.

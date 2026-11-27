@@ -47,6 +47,7 @@ $script:PurviewConnected = $true
 $script:PurviewError = $null
 $script:TenantId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 $script:Mailboxes = $null
+$script:MailboxStats = $null
 $script:CasMailboxes = $null
 $script:TenantName = 'Mock Corp'
 $script:InitialDomain = 'mockcorp.onmicrosoft.com'
@@ -171,12 +172,23 @@ function Get-EXOMailbox { param($ResultSize, $Properties, [switch]$InactiveMailb
     if ($InactiveMailboxOnly -or $SoftDeletedMailbox) { return @() }
     if ($PublicFolder) { return @([PSCustomObject]@{ DisplayName = 'PF MBX 1' }, [PSCustomObject]@{ DisplayName = 'PF MBX 2' }) }
     $mk = foreach ($i in 1..5) {
-        [PSCustomObject]@{ DisplayName = "User $i"; UserPrincipalName = "user$i@mockcorp.com"; PrimarySmtpAddress = "user$i@mockcorp.com"; RecipientTypeDetails = 'UserMailbox'; LitigationHoldEnabled = ($i -eq 1); ArchiveStatus = 'Active'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $true; ForwardingSmtpAddress = $null; ForwardingAddress = $null; DeliverToMailboxAndForward = $false; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = 'Default MRM Policy'; WhenMailboxCreated = (Get-Date '2020-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB' }
+        $caps = switch ($i) { 4 { @('BPOS_S_Standard','BPOS_S_ArchiveAddOn') } 5 { @('BPOS_S_Deskless') } default { @('BPOS_S_Enterprise') } }
+        [PSCustomObject]@{ DisplayName = "User $i"; UserPrincipalName = "user$i@mockcorp.com"; PrimarySmtpAddress = "user$i@mockcorp.com"; RecipientTypeDetails = 'UserMailbox'; LitigationHoldEnabled = ($i -eq 1); ArchiveStatus = 'Active'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $true; ForwardingSmtpAddress = $null; ForwardingAddress = $null; DeliverToMailboxAndForward = $false; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = 'Default MRM Policy'; WhenMailboxCreated = (Get-Date '2020-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB (53,687,091,200 bytes)'; ExternalDirectoryObjectId = "00000000-0000-0000-0000-00000000000$i"; PersistedCapabilities = $caps }
     }
-    $mk += [PSCustomObject]@{ DisplayName = 'Shared Info'; UserPrincipalName = 'info@mockcorp.com'; PrimarySmtpAddress = 'info@mockcorp.com'; RecipientTypeDetails = 'SharedMailbox'; LitigationHoldEnabled = $false; ArchiveStatus = 'None'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $true; ForwardingSmtpAddress = 'smtp:fwd@partner.com'; ForwardingAddress = $null; DeliverToMailboxAndForward = $true; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = $null; WhenMailboxCreated = (Get-Date '2019-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB' }
-    $mk += [PSCustomObject]@{ DisplayName = 'Room A'; UserPrincipalName = 'rooma@mockcorp.com'; PrimarySmtpAddress = 'rooma@mockcorp.com'; RecipientTypeDetails = 'RoomMailbox'; LitigationHoldEnabled = $false; ArchiveStatus = 'None'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $false; ForwardingSmtpAddress = $null; ForwardingAddress = $null; DeliverToMailboxAndForward = $false; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = 'Default MRM Policy'; WhenMailboxCreated = (Get-Date '2019-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB' }
-    $mk += [PSCustomObject]@{ DisplayName = 'No Audit'; UserPrincipalName = 'noaudit@mockcorp.com'; PrimarySmtpAddress = 'noaudit@mockcorp.com'; RecipientTypeDetails = 'UserMailbox'; LitigationHoldEnabled = $false; ArchiveStatus = 'None'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $null; ForwardingSmtpAddress = $null; ForwardingAddress = $null; DeliverToMailboxAndForward = $false; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = 'Default MRM Policy'; WhenMailboxCreated = (Get-Date '2021-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB' }
+    $mk += [PSCustomObject]@{ DisplayName = 'Shared Info'; UserPrincipalName = 'info@mockcorp.com'; PrimarySmtpAddress = 'info@mockcorp.com'; RecipientTypeDetails = 'SharedMailbox'; LitigationHoldEnabled = $false; ArchiveStatus = 'None'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $true; ForwardingSmtpAddress = 'smtp:fwd@partner.com'; ForwardingAddress = $null; DeliverToMailboxAndForward = $true; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = $null; WhenMailboxCreated = (Get-Date '2019-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB (53,687,091,200 bytes)'; ExternalDirectoryObjectId = '00000000-0000-0000-0000-000000000006'; PersistedCapabilities = @() }
+    $mk += [PSCustomObject]@{ DisplayName = 'Room A'; UserPrincipalName = 'rooma@mockcorp.com'; PrimarySmtpAddress = 'rooma@mockcorp.com'; RecipientTypeDetails = 'RoomMailbox'; LitigationHoldEnabled = $false; ArchiveStatus = 'None'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $false; ForwardingSmtpAddress = $null; ForwardingAddress = $null; DeliverToMailboxAndForward = $false; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = 'Default MRM Policy'; WhenMailboxCreated = (Get-Date '2019-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB (53,687,091,200 bytes)'; ExternalDirectoryObjectId = '00000000-0000-0000-0000-000000000007'; PersistedCapabilities = @() }
+    $mk += [PSCustomObject]@{ DisplayName = 'No Audit'; UserPrincipalName = 'noaudit@mockcorp.com'; PrimarySmtpAddress = 'noaudit@mockcorp.com'; RecipientTypeDetails = 'UserMailbox'; LitigationHoldEnabled = $false; ArchiveStatus = 'None'; AutoExpandingArchiveEnabled = $false; RetentionHoldEnabled = $false; AuditEnabled = $null; ForwardingSmtpAddress = $null; ForwardingAddress = $null; DeliverToMailboxAndForward = $false; RoleAssignmentPolicy = 'Default Role Assignment Policy'; RetentionPolicy = 'Default MRM Policy'; WhenMailboxCreated = (Get-Date '2021-01-01'); IsInactiveMailbox = $false; ProhibitSendReceiveQuota = '50 GB (53,687,091,200 bytes)'; ExternalDirectoryObjectId = '00000000-0000-0000-0000-000000000008'; PersistedCapabilities = @('BPOS_S_SomethingNew') }
     @($mk)
+}
+function Get-EXOMailboxStatistics { param($Identity, [switch]$Archive, $Properties, $UserPrincipalName)
+    if ($Archive) {
+        if ($Identity -match '3$|user3') { throw 'Simulated archive statistics failure' }
+        return [PSCustomObject]@{ TotalItemSize = '500 MB (524,288,000 bytes)'; ItemCount = 120; TotalDeletedItemSize = '10 MB (10,485,760 bytes)'; DeletedItemCount = 3 }
+    }
+    if ($Identity -match '1$|user1') {
+        return [PSCustomObject]@{ TotalItemSize = '45.5 GB (48,855,252,992 bytes)'; ItemCount = 50000; TotalDeletedItemSize = '1.2 GB (1,288,490,188 bytes)'; DeletedItemCount = 900 }
+    }
+    [PSCustomObject]@{ TotalItemSize = '2 GB (2,147,483,648 bytes)'; ItemCount = 2000; TotalDeletedItemSize = '100 MB (104,857,600 bytes)'; DeletedItemCount = 50 }
 }
 function Get-EXOCASMailbox { param($ResultSize, $Properties)
     @(
@@ -517,6 +529,28 @@ Check ($md -match '### Device access rules') "'### Device access rules' heading"
 Check ($md -match '0 \(service default\)') "outbound spam '0 (service default)'"
 Check ($md -match '\| Mailbox quota \|') "ProhibitSendReceiveQuota header 'Mailbox quota'"
 
+# ---- v1.3: mailbox sizes + Exchange licenses --------------------------------
+Check ($md -match '## Mailbox sizes') "Mailbox sizes section exists"
+Check ($md -match '## Mailbox licenses') "Mailbox licenses section exists"
+Check ($md -match 'Exchange Online \(Plan 2\)') "Exchange Online (Plan 2) renders"
+Check ($md -match 'Exchange Online \(Plan 1\)') "Exchange Online (Plan 1) renders"
+Check ($md -match 'Exchange Online Kiosk') "Exchange Online Kiosk renders"
+Check ($md -match 'Exchange Online Archiving \(add-on\)') "Archiving add-on renders"
+Check ($md -match 'BPOS_S_SomethingNew') "unknown BPOS capability passes through"
+Check ($md -match 'None \(no Exchange license\)') "'None (no Exchange license)' renders"
+Check (Test-Path (Join-Path $csvDir 'MailboxSizes.csv')) "MailboxSizes.csv exists"
+Check (Test-Path (Join-Path $csvDir 'MailboxLicenses.csv')) "MailboxLicenses.csv exists"
+$mbxCsvText = Get-Content (Join-Path $csvDir 'Mailboxes.csv') -Raw -Encoding UTF8
+Check ($mbxCsvText -match 'ExchangePlan' -and $mbxCsvText -match 'Exchange Online \(Plan 2\)' -and $mbxCsvText -match 'Exchange Online Kiosk') "Mailboxes.csv has ExchangePlan column"
+$sizesCsvText = Get-Content (Join-Path $csvDir 'MailboxSizes.csv') -Raw -Encoding UTF8
+Check ($sizesCsvText -match 'ExchangePlan' -and $sizesCsvText -match 'Exchange Online \(Plan 2\)') "MailboxSizes.csv has ExchangePlan column"
+Check (Test-Path (Join-Path $csvDir 'MailboxLicenseSummary.csv')) "MailboxLicenseSummary.csv exists"
+Check ($md -match '\| Mailboxes over 90% of quota \| 1 \|') "one mailbox over 90% of quota"
+Check ($md -match '\| Statistics lookups failed \| 1 \|') "one failed statistics lookup"
+Check ((ConvertTo-ByteCount '1.5 GB (1,610,612,736 bytes)') -eq 1610612736) "ConvertTo-ByteCount parses US format"
+Check ($null -eq (ConvertTo-ByteCount 'Unlimited')) "ConvertTo-ByteCount 'Unlimited' -> null"
+Check ((ConvertTo-ByteCount '1,5 GB (1.610.612.736 bytes)') -eq 1610612736) "ConvertTo-ByteCount parses Danish format"
+
 # ---- v1.2 regression checks ------------------------------------------------
 Check ($md -match '\| Inbound no EF \| Partner \| Yes \| Off \|') "null EFSkipIPs -> Enhanced Filtering 'Off' in overview"
 $noEfCard = ($md -split '### Inbound no EF', 2)[1]
@@ -601,7 +635,7 @@ Check ($dra.Scope -eq 'Not configured' -and $null -eq $dra.RecipientWriteScope) 
 $script:Report = [System.Text.StringBuilder]::new()
 $script:CsvData = [ordered]@{}
 $script:CsvIndex = [ordered]@{}
-$script:Mailboxes = $null; $script:CasMailboxes = $null; $script:DistGroups = $null
+$script:Mailboxes = $null; $script:MailboxStats = $null; $script:CasMailboxes = $null; $script:DistGroups = $null
 $script:DynGroups = $null; $script:M365Groups = $null; $script:InboundConnectors = $null
 $script:OutboundConnectors = $null; $script:TransportRules = $null
 $script:DirObjCache = $null; $script:SpCache = $null
@@ -697,7 +731,7 @@ Check $threw "Invoke-ExoProxy throws through wrapper without -ErrorAction"
 
 # ---- Normal-pass: no unintended 'lookup failed' ---------------------------
 Check (@([regex]::Matches($md, 'Not available - lookup failed')).Count -eq 1) "only the intentional TransportConfig 'lookup failed' line in normal pass"
-Check (@([regex]::Matches($md, 'Unknown \(lookup failed\)')).Count -eq 1 -and $md -match '\| Public folder mailboxes \| Unknown \(lookup failed\) \|') "only intentional 'Unknown (lookup failed)' value in normal pass (unmocked Get-Mailbox)"
+Check (@([regex]::Matches($md, 'Unknown \(lookup failed\)')).Count -eq 2 -and $md -match '\| Public folder mailboxes \| Unknown \(lookup failed\) \|') "only intentional 'Unknown (lookup failed)' values in normal pass (unmocked Get-Mailbox + failed archive)"
 
 # ---- CSV formula injection --------------------------------------------------
 $inj = @(ConvertTo-CsvRow -Rows @([PSCustomObject]@{ Name = '=HYPERLINK("http://x","y")'; Num = 5; On = $true; Tag = @('=a','b') }))[0]
@@ -709,7 +743,7 @@ Check ($inj.Num -eq 5 -and $inj.On -eq $true) "non-string CSV values untouched"
 $script:Report = [System.Text.StringBuilder]::new()
 $script:CsvData = [ordered]@{}
 $script:CsvIndex = [ordered]@{}
-$script:Mailboxes = $null; $script:CasMailboxes = $null; $script:DistGroups = $null
+$script:Mailboxes = $null; $script:MailboxStats = $null; $script:CasMailboxes = $null; $script:DistGroups = $null
 $script:DynGroups = $null; $script:M365Groups = $null; $script:InboundConnectors = $null
 $script:OutboundConnectors = $null; $script:TransportRules = $null; $script:AcceptedDomains = $null
 $script:TransportConfig = $null; $script:DkimConfig = $null; $script:DirObjCache = $null; $script:SpCache = $null
@@ -809,7 +843,7 @@ Check ($trRow.Name.StartsWith("'=")) "mocked transport rule formula name prefixe
 $script:Report = [System.Text.StringBuilder]::new()
 $script:CsvData = [ordered]@{}
 $script:CsvIndex = [ordered]@{}
-$script:Mailboxes = $null; $script:CasMailboxes = $null; $script:DistGroups = $null
+$script:Mailboxes = $null; $script:MailboxStats = $null; $script:CasMailboxes = $null; $script:DistGroups = $null
 $script:DynGroups = $null; $script:M365Groups = $null; $script:InboundConnectors = $null
 $script:OutboundConnectors = $null; $script:TransportRules = $null; $script:TransportConfig = $null
 $script:MailboxesError = $null; $script:CasMailboxesError = $null; $script:DistGroupsError = $null

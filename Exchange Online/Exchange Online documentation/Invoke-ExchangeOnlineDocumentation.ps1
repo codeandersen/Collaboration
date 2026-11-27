@@ -90,7 +90,7 @@
 .NOTES
     Requires: ExchangeOnlineManagement module (v3)
     Install:    Install-Module -Name ExchangeOnlineManagement -Scope CurrentUser
-    Version:    1.2
+    Version:    1.3
 #>
 
 [CmdletBinding()]
@@ -144,7 +144,7 @@ param(
     [string]$ExoLogPath
 )
 
-$script:ScriptVersion = "1.2"
+$script:ScriptVersion = "1.3"
 $script:RunStart = Get-Date
 $script:CollectionLog = [System.Collections.Generic.List[object]]::new()
 $script:CsvData = [ordered]@{}
@@ -153,6 +153,7 @@ $script:Report = [System.Text.StringBuilder]::new()
 $script:PurviewConnected = $false
 $script:PurviewError = $null
 $script:Mailboxes = $null
+$script:MailboxStats = $null
 $script:CasMailboxes = $null
 $script:TenantName = $null
 $script:InitialDomain = $null
@@ -583,11 +584,110 @@ function Get-SharedMailboxes {
         $props = @('RecipientTypeDetails', 'UserPrincipalName', 'PrimarySmtpAddress', 'DisplayName',
                    'LitigationHoldEnabled', 'ArchiveStatus', 'AutoExpandingArchiveEnabled', 'RetentionHoldEnabled',
                    'AuditEnabled', 'ForwardingSmtpAddress', 'ForwardingAddress', 'DeliverToMailboxAndForward',
-                   'RoleAssignmentPolicy', 'RetentionPolicy', 'WhenMailboxCreated', 'IsInactiveMailbox', 'ProhibitSendReceiveQuota')
+                   'RoleAssignmentPolicy', 'RetentionPolicy', 'WhenMailboxCreated', 'IsInactiveMailbox', 'ProhibitSendReceiveQuota',
+                   'PersistedCapabilities', 'ExternalDirectoryObjectId')
         try { $script:Mailboxes = @(Get-EXOMailbox -ResultSize Unlimited -Properties $props) }
         catch { $script:MailboxesError = $_; throw }
     }
     return $script:Mailboxes
+}
+
+function ConvertTo-ByteCount {
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [long] -or $Value -is [int]) { return [long]$Value }
+    $s = "$Value".Trim()
+    if ($s -eq '' -or $s -match '(?i)^\s*unlimited') { return $null }
+    if ($Value -isnot [string] -and $null -ne $Value.Value) {
+        try {
+            if ($Value.Value.IsUnlimited) { return $null }
+            return [long]$Value.Value.ToBytes()
+        } catch { }
+    }
+    if ($s -match '\(([^)]*) bytes\)') {
+        $n = 0L
+        if ([long]::TryParse(($Matches[1] -replace '\D', ''), [ref]$n)) { return $n }
+    }
+    return $null
+}
+
+function Format-ByteSize {
+    param([Nullable[long]]$Bytes)
+    if ($null -eq $Bytes) { return '' }
+    if ($Bytes -ge 1GB) { return ($Bytes / 1GB).ToString('0.00', [cultureinfo]::InvariantCulture) + ' GB' }
+    return ($Bytes / 1MB).ToString('0.00', [cultureinfo]::InvariantCulture) + ' MB'
+}
+
+function Get-ExchangePlan {
+    param($Capabilities)
+    $primaryMap = [ordered]@{
+        BPOS_S_Enterprise = 'Exchange Online (Plan 2)'
+        BPOS_S_Standard   = 'Exchange Online (Plan 1)'
+        BPOS_S_Deskless   = 'Exchange Online Kiosk'
+        BPOS_S_Essentials = 'Exchange Online Essentials'
+    }
+    $archiveMap = [ordered]@{
+        BPOS_S_Archive      = 'Exchange Online Archiving'
+        BPOS_S_ArchiveAddOn = 'Exchange Online Archiving (add-on)'
+    }
+    $primary = @(); $archive = @(); $other = @()
+    foreach ($c in @($Capabilities)) {
+        $cap = "$c"
+        if ($cap -notmatch '(?i)^BPOS_') { continue }
+        $matched = $false
+        foreach ($k in $primaryMap.Keys) { if ($cap -ieq $k) { $primary += @($primaryMap[$k] | Where-Object { $primary -notcontains $_ }); $matched = $true; break } }
+        if ($matched) { continue }
+        foreach ($k in $archiveMap.Keys) { if ($cap -ieq $k) { $archive += @($archiveMap[$k] | Where-Object { $archive -notcontains $_ }); $matched = $true; break } }
+        if (-not $matched -and $other -notcontains $cap) { $other += $cap }
+    }
+    $plans = @($primary + $archive + $other)
+    if ($plans.Count -eq 0) { return 'None (no Exchange license)' }
+    return ($plans -join ', ')
+}
+
+function Get-SharedMailboxStatistics {
+    if ($null -ne $script:MailboxStats) { return $script:MailboxStats }
+    $mbx = @(Get-SharedMailboxes | Where-Object { -not (Test-IsTrue $_.IsInactiveMailbox) })
+    $rows = @(); $i = 0; $n = $mbx.Count
+    foreach ($m in $mbx) {
+        $i++
+        Write-Progress -Activity 'Collecting mailbox statistics' -Status "$i of $n`: $($m.DisplayName)" -PercentComplete ($i * 100 / [math]::Max($n, 1))
+        $id = "$($m.ExternalDirectoryObjectId)"
+        if (-not $id) { $id = "$($m.UserPrincipalName)" }
+        $stat = $null; $lookupFailed = $false
+        try { $stat = Get-EXOMailboxStatistics -Identity $id }
+        catch { $lookupFailed = $true; Add-LogEntry -Section "MailboxStatistics $($m.UserPrincipalName)" -ErrorRecord $_ }
+        $archStat = $null; $archFailed = $false
+        if ("$($m.ArchiveStatus)" -eq 'Active') {
+            try { $archStat = Get-EXOMailboxStatistics -Identity $id -Archive }
+            catch { $archFailed = $true; Add-LogEntry -Section "MailboxStatistics archive $($m.UserPrincipalName)" -ErrorRecord $_ }
+        }
+        $sizeBytes = ConvertTo-ByteCount $stat.TotalItemSize
+        $delBytes = ConvertTo-ByteCount $stat.TotalDeletedItemSize
+        $quotaBytes = ConvertTo-ByteCount $m.ProhibitSendReceiveQuota
+        $quotaPct = ''
+        if ($null -ne $quotaBytes -and $quotaBytes -gt 0 -and $null -ne $sizeBytes) { $quotaPct = [math]::Round($sizeBytes / $quotaBytes * 100, 1) }
+        $archiveSize = 'No archive'
+        if ("$($m.ArchiveStatus)" -eq 'Active') { $archiveSize = $(if ($archFailed) { $script:LookupFailedText } else { Format-ByteSize (ConvertTo-ByteCount $archStat.TotalItemSize) }) }
+        $rows += [PSCustomObject]@{
+            DisplayName = $m.DisplayName; UserPrincipalName = $m.UserPrincipalName; RecipientTypeDetails = $m.RecipientTypeDetails
+            ExchangePlan = (Get-ExchangePlan $m.PersistedCapabilities)
+            TotalItemSize = $(if ($lookupFailed) { $script:LookupFailedText } else { Format-ByteSize $sizeBytes })
+            TotalItemSizeBytes = $sizeBytes
+            ItemCount = $stat.ItemCount
+            TotalDeletedItemSize = $(if ($lookupFailed) { $script:LookupFailedText } else { Format-ByteSize $delBytes })
+            TotalDeletedItemSizeBytes = $delBytes
+            ProhibitSendReceiveQuota = "$($m.ProhibitSendReceiveQuota)"
+            QuotaUsedPercent = $quotaPct
+            ArchiveSize = $archiveSize
+            ArchiveSizeBytes = $(if ($archStat) { ConvertTo-ByteCount $archStat.TotalItemSize } else { $null })
+            ArchiveItemCount = $archStat.ItemCount
+            StatisticsLookup = $(if ($lookupFailed) { 'Failed' } elseif ($archFailed) { 'Archive failed' } else { 'OK' })
+        }
+    }
+    Write-Progress -Activity 'Collecting mailbox statistics' -Completed
+    $script:MailboxStats = @($rows)
+    return $script:MailboxStats
 }
 
 function Get-SharedCasMailboxes {
@@ -802,6 +902,8 @@ function ConvertTo-HeaderText {
         AutomateProcessing = 'Automatic processing'; BookingWindowInDays = 'Booking window (days)'
         MaximumDurationInMinutes = 'Max duration (minutes)'; MaxDuration = 'Max duration (minutes)'; DefaultStateForUser = 'Default state for user'
         ProhibitSendReceiveQuota = 'Mailbox quota'
+        TotalItemSize = 'Mailbox size'; QuotaUsedPercent = 'Quota used (%)'; ArchiveSize = 'Archive size'
+        TotalDeletedItemSize = 'Recoverable items size'; ExchangePlan = 'Exchange license'
         ProvidedTo = 'Provided to'; Policy = 'Policy'
         ForwardTo = 'Forwards to'; KeepCopy = 'Keeps a copy'
         AssignedTo = 'Assigned to'; ProductId = 'Product ID'
@@ -1381,7 +1483,7 @@ function Write-MailFlowSection {
 
 function Write-RecipientsSection {
     Invoke-Section -Title 'Recipients' -Body {
-        Add-Line "Mailbox and recipient inventory: counts by type, shared/room/equipment mailboxes, inactive and soft-deleted mailboxes, and a mailbox feature summary."
+        Add-Line "Mailbox and recipient inventory: counts by type, shared/room/equipment mailboxes, inactive and soft-deleted mailboxes, mailbox sizes, Exchange licenses, and a mailbox feature summary."
         Add-Line
 
         $mbx = @(); $mbxFailed = $false
@@ -1400,7 +1502,8 @@ function Write-RecipientsSection {
         $typeRows += [PSCustomObject]@{ Type = 'GuestMailUser'; Count = $(if ($muFailed) { $script:LookupFailedText } else { @($mailUsers | Where-Object { $_.RecipientTypeDetails -eq 'GuestMailUser' }).Count }) }
         $typeRows += [PSCustomObject]@{ Type = 'MailContact'; Count = $(if ($mcFailed) { $script:LookupFailedText } else { $contacts.Count }) }
         Out-Overview -CsvName 'RecipientCounts' -Description 'Recipient counts by type' -Rows $typeRows -Columns @('Type','Count')
-        Register-Csv -Name 'Mailboxes' -Description 'All mailboxes with collected properties' -Rows $mbx -Failed:$mbxFailed
+        $mbxCsvRows = @($mbx | Select-Object -Property *, @{ Name = 'ExchangePlan'; Expression = { Get-ExchangePlan $_.PersistedCapabilities } })
+        Register-Csv -Name 'Mailboxes' -Description 'All mailboxes with collected properties and Exchange plan' -Rows $mbxCsvRows -Failed:$mbxFailed
         Register-Csv -Name 'MailUsers' -Description 'Mail users' -Rows $mailUsers -Failed:$muFailed
         Register-Csv -Name 'MailContacts' -Description 'Mail contacts' -Rows $contacts -Failed:$mcFailed
 
@@ -1432,6 +1535,41 @@ function Write-RecipientsSection {
             'Retention hold enabled'       = $(if ($mbxFailed) { $script:LookupFailedText } else { @($mbx | Where-Object { Test-IsTrue $_.RetentionHoldEnabled }).Count })
             'Forwarding configured'        = $(if ($mbxFailed) { $script:LookupFailedText } else { @($mbx | Where-Object { $_.ForwardingSmtpAddress -or $_.ForwardingAddress }).Count })
         })
+
+        Add-Line "## Mailbox sizes"
+        Add-Line
+        Add-Line "Mailbox sizes from Get-EXOMailboxStatistics; archive size is included for mailboxes with an active archive."
+        Add-Line
+        $stats = @(); $statsFailed = $false
+        try { $stats = @(Get-SharedMailboxStatistics) } catch { $statsFailed = $true; Add-LogEntry -Section 'MailboxStatistics' -ErrorRecord $_ }
+        $totSize = ($stats | Measure-Object -Property TotalItemSizeBytes -Sum).Sum
+        $totArch = ($stats | Measure-Object -Property ArchiveSizeBytes -Sum).Sum
+        $totDel = ($stats | Measure-Object -Property TotalDeletedItemSizeBytes -Sum).Sum
+        Out-Card -Settings ([ordered]@{
+            'Total mailbox size'           = $(if ($statsFailed) { $script:LookupFailedText } else { Format-ByteSize $totSize })
+            'Total archive size'           = $(if ($statsFailed) { $script:LookupFailedText } else { Format-ByteSize $totArch })
+            'Total recoverable items size' = $(if ($statsFailed) { $script:LookupFailedText } else { Format-ByteSize $totDel })
+            'Mailboxes over 90% of quota'  = $(if ($statsFailed) { $script:LookupFailedText } else { @($stats | Where-Object { $_.QuotaUsedPercent -ne '' -and $_.QuotaUsedPercent -ge 90 }).Count })
+            'Statistics lookups failed'    = $(if ($statsFailed) { $script:LookupFailedText } else { @($stats | Where-Object { $_.StatisticsLookup -ne 'OK' }).Count })
+        })
+        Add-Line "### Largest mailboxes"
+        Add-Line
+        $sortedStats = @($stats | Sort-Object { if ($null -eq $_.TotalItemSizeBytes) { [long]::MinValue } else { [long]$_.TotalItemSizeBytes } } -Descending)
+        Out-Overview -CsvName 'MailboxSizes' -Description 'Mailbox sizes (primary and archive)' -Rows $sortedStats -Columns @('DisplayName','TotalItemSize','QuotaUsedPercent','ArchiveSize') -Failed:$statsFailed
+
+        Add-Line "## Mailbox licenses"
+        Add-Line
+        Add-Line "Exchange Online service plan per mailbox, derived from the mailbox's PersistedCapabilities. This shows the Exchange plan (e.g. Plan 1/Plan 2/Kiosk), not the Microsoft 365 SKU (E3/E5/Business Premium). Shared, room and equipment mailboxes normally have no license."
+        Add-Line
+        $licenseRows = @($mbx | ForEach-Object {
+            [PSCustomObject]@{ DisplayName = $_.DisplayName; UserPrincipalName = $_.UserPrincipalName; RecipientTypeDetails = $_.RecipientTypeDetails
+                               ExchangePlan = (Get-ExchangePlan $_.PersistedCapabilities); PersistedCapabilities = (@($_.PersistedCapabilities) -join '; ') }
+        })
+        $licenseSummary = @($licenseRows | Group-Object ExchangePlan, RecipientTypeDetails | Sort-Object { $_.Name } | ForEach-Object {
+            [PSCustomObject]@{ ExchangePlan = $_.Group[0].ExchangePlan; RecipientTypeDetails = $_.Group[0].RecipientTypeDetails; Mailboxes = $_.Count }
+        })
+        Out-Overview -CsvName 'MailboxLicenseSummary' -Description 'Exchange plan summary per recipient type' -Rows $licenseSummary -Columns @('ExchangePlan','RecipientTypeDetails','Mailboxes') -Failed:$mbxFailed
+        Register-Csv -Name 'MailboxLicenses' -Description 'Exchange plan per mailbox (from PersistedCapabilities)' -Rows $licenseRows -Failed:$mbxFailed
 
         Add-Line "## Mailboxes with forwarding"
         Add-Line
@@ -3219,6 +3357,7 @@ try {
     Initialize-ExchangeOnlineModule
 
     Write-Host "`nConnecting to Exchange Online..." -ForegroundColor Cyan
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $script:PreExistingConnectionIds = @(Get-ConnectionInformation -ErrorAction SilentlyContinue | ForEach-Object { $_.ConnectionId })
     $exoParams = @{ ShowBanner = $false; ErrorAction = 'Stop' }
     if ($UserPrincipalName) { $exoParams.UserPrincipalName = $UserPrincipalName }
